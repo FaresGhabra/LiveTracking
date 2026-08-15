@@ -31,6 +31,26 @@
 $ npm install
 ```
 
+## Run with movall Docker stack
+
+This project is configured to run against the existing movall services:
+
+- Laravel API: `http://movall-app:8000/api`
+- Postgres: `movall-pgsql:5432`
+- Redis: `movall-redis:6379`
+
+Steps:
+
+```bash
+# 1) Start movall first (creates the shared network: movall-shared)
+docker compose -f movall/docker-compose.yml up -d
+
+# 2) Start tracking on the same shared network
+docker compose -f tracking/docker-compose.movall.yml up -d --build
+```
+
+Tracking API will be available on `http://localhost:3001`.
+
 ## Compile and run the project
 
 ```bash
@@ -96,3 +116,16 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Integration notes (Laravel)
+
+ - Redis pub/sub channels used by tracking:
+   - `trip-events` — Laravel should `Redis::publish('trip-events', json_encode(['tripId' => $id, 'status' => $status]))` when trip status changes.
+   - `sanctum-token-revocations` — (optional) Laravel can publish revocation messages here. Messages may be a JSON object `{ "userId": 123 }` or `{ "token": "..." }` or a plain token string. When published, the tracking service will clear the cached token and disconnect active sockets for the affected user.
+
+ - Location history handoff (required): Laravel must drain Redis lists named `trip:{id}:pings` (pushed by the tracking gateway) and persist entries into the `location_pings` table. Implement this as a queued job or scheduled task on the Laravel side.
+
+ - Scaling: to run multiple tracking instances, enable the Socket.IO Redis adapter by setting `SOCKET_IO_REDIS_ADAPTER=true` in the environment. The adapter will use the same Redis specified by `REDIS_HOST`/`REDIS_PORT`.
+
+ - Endpoint used for token validation: the tracking service calls the configured `LARAVEL_API_URL` plus path `/client/profile` by default. Ensure Laravel exposes a compatible endpoint that returns the user's ID and role, or update `src/auth/sanctum-auth.service.ts` to the correct validation path (e.g. `/api/user`).
+

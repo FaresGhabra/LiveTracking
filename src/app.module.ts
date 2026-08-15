@@ -1,9 +1,18 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AuthModule } from './auth/auth.module';
+import { TrackingModule } from './gateway/tracking.module';
+import { TripsReadModule } from './trips/trips-read.module';
 
 @Module({
-  imports: [],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    AuthModule,
+    TripsReadModule,
+    TrackingModule,
+  ],
   controllers: [AppController],
   providers: [AppService],
 })
