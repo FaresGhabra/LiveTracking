@@ -14,6 +14,7 @@ export class PgService implements OnModuleDestroy {
       user: this.config.get<string>('DB_USER', 'postgres'),
       password: this.config.get<string>('DB_PASSWORD', 'postgres'),
       database: this.config.get<string>('DB_NAME', 'postgres'),
+      options: '-c search_path=public',
     });
 
     this.pool.on('error', (err) => this.logger.error('Pg pool error', err));

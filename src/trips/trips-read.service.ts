@@ -54,7 +54,10 @@ export class TripsReadService {
       );
 
       const row = res.rows[0];
-      if (!row) return null;
+      if (!row) {
+        this.logger.warn(`Trip ${id} not found in tracking DB`);
+        return null;
+      }
 
       const meta: TripMeta = {
         tripId: Number(row.id),
