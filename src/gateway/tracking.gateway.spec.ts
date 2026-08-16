@@ -28,31 +28,76 @@ describe('TrackingGateway', () => {
     emit: jest.fn(),
   });
 
-  describe('handleConnection', () => {
-    it('disconnects when token invalid', async () => {
-      auth.validateToken.mockResolvedValue(null);
-      const client = makeClient(null);
+  const makeServer = () => ({
+    use: jest.fn(),
+    adapter: jest.fn(),
+  });
 
-      await gateway.handleConnection(client as any);
+  const flushMicrotasks = () =>
+    new Promise((resolve) => process.nextTick(resolve));
+
+  describe('afterInit', () => {
+    it('registers auth middleware that rejects invalid tokens', async () => {
+      auth.validateToken.mockResolvedValue(null);
+      const server = makeServer();
+      const socket = makeClient(null);
+      const next = jest.fn();
+
+      gateway.afterInit(server as any);
+      const middleware = server.use.mock.calls[0][0];
+      middleware(socket, next);
+      await flushMicrotasks();
 
       expect(auth.validateToken).toHaveBeenCalledWith('tok');
-      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+      expect(socket.data.user).toBeNull();
     });
 
-    it('attaches user on valid token', async () => {
+    it('registers auth middleware that authenticates valid tokens', async () => {
       const user = { id: 42, role: 'driver' };
       auth.validateToken.mockResolvedValue(user);
-      const client = makeClient(null);
+      const server = makeServer();
+      const socket = makeClient(null);
+      const next = jest.fn();
 
-      await gateway.handleConnection(client as any);
+      gateway.afterInit(server as any);
+      const middleware = server.use.mock.calls[0][0];
+      middleware(socket, next);
+      await flushMicrotasks();
 
-      expect(client.data.user).toEqual(user);
+      expect(socket.data.user).toEqual(user);
+      expect(socket.data.lastLocationAt).toBe(0);
+      expect(next).toHaveBeenCalledWith();
+    });
+
+    it('handles auth middleware errors gracefully', async () => {
+      auth.validateToken.mockRejectedValue(new Error('network'));
+      const server = makeServer();
+      const socket = makeClient(null);
+      const next = jest.fn();
+
+      gateway.afterInit(server as any);
+      const middleware = server.use.mock.calls[0][0];
+      middleware(socket, next);
+      await flushMicrotasks();
+
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
+
+  describe('handleConnection', () => {
+    it('does not disconnect or re-authenticate', () => {
+      const client = makeClient({ id: 42 });
+
+      gateway.handleConnection(client as any);
+
+      expect(auth.validateToken).not.toHaveBeenCalled();
       expect(client.disconnect).not.toHaveBeenCalled();
     });
   });
 
   describe('joinTrip', () => {
-    it('joins the room and replays last location for a participant', async () => {
+    it('joins the room, replays last location, and acks success', async () => {
       const client = makeClient({ id: 7 });
       trips.getTripParticipants.mockResolvedValue({
         tripId: 1,
@@ -63,7 +108,7 @@ describe('TrackingGateway', () => {
       });
       redis.get.mockResolvedValue(JSON.stringify({ lat: 1, lng: 2, ts: 10 }));
 
-      await gateway.joinTrip(client as any, { tripId: '1' });
+      const ack = await gateway.joinTrip(client as any, { tripId: 1 });
 
       expect(client.join).toHaveBeenCalledWith('trip:1');
       expect(redis.get).toHaveBeenCalledWith('trip:1:last');
@@ -72,9 +117,10 @@ describe('TrackingGateway', () => {
         lng: 2,
         ts: 10,
       });
+      expect(ack).toEqual({ success: true, tripId: 1 });
     });
 
-    it('rejects a non-participant', async () => {
+    it('rejects a non-participant with an error ack', async () => {
       const client = makeClient({ id: 99 });
       trips.getTripParticipants.mockResolvedValue({
         tripId: 1,
@@ -84,24 +130,34 @@ describe('TrackingGateway', () => {
         status: 'accepted',
       });
 
-      await gateway.joinTrip(client as any, { tripId: '1' });
+      const ack = await gateway.joinTrip(client as any, { tripId: 1 });
 
       expect(client.join).not.toHaveBeenCalled();
+      expect(ack).toEqual({
+        success: false,
+        reason: 'not_participant',
+        tripId: 1,
+      });
     });
 
-    it('rejects when trip not found', async () => {
+    it('rejects when trip not found with an error ack', async () => {
       const client = makeClient({ id: 7 });
       trips.getTripParticipants.mockResolvedValue(null);
 
-      await gateway.joinTrip(client as any, { tripId: '1' });
+      const ack = await gateway.joinTrip(client as any, { tripId: 1 });
 
       expect(client.join).not.toHaveBeenCalled();
+      expect(ack).toEqual({
+        success: false,
+        reason: 'trip_not_found',
+        tripId: 1,
+      });
     });
   });
 
   describe('locationUpdate', () => {
     const payload = (over: any = {}) => ({
-      tripId: '1',
+      tripId: 1,
       lat: 10,
       lng: 20,
       ts: 100,
@@ -122,7 +178,7 @@ describe('TrackingGateway', () => {
       const toEmit = jest.fn();
       (gateway as any).server = { to: jest.fn(() => ({ emit: toEmit })) };
 
-      await gateway.locationUpdate(client as any, payload());
+      const ack = await gateway.locationUpdate(client as any, payload());
 
       expect(redis.set).toHaveBeenCalledWith(
         'trip:1:last',
@@ -135,9 +191,10 @@ describe('TrackingGateway', () => {
         expect.any(String),
       );
       expect(redis.expire).toHaveBeenCalledWith('trip:1:pings', 86400);
+      expect(ack).toEqual({ success: true, tripId: 1 });
     });
 
-    it('rejects a non-driver', async () => {
+    it('rejects a non-driver with an error ack', async () => {
       const client = makeClient({ id: 7 }); // passenger
       trips.getTripParticipants.mockResolvedValue({
         tripId: 1,
@@ -147,12 +204,17 @@ describe('TrackingGateway', () => {
         status: 'in_progress',
       });
 
-      await gateway.locationUpdate(client as any, payload());
+      const ack = await gateway.locationUpdate(client as any, payload());
 
       expect(redis.rpush).not.toHaveBeenCalled();
+      expect(ack).toEqual({
+        success: false,
+        reason: 'not_driver',
+        tripId: 1,
+      });
     });
 
-    it('rejects when trip status is not active', async () => {
+    it('rejects when trip status is not active with an error ack', async () => {
       const client = makeClient({ id: 9 });
       trips.getTripParticipants.mockResolvedValue({
         tripId: 1,
@@ -162,12 +224,18 @@ describe('TrackingGateway', () => {
         status: 'completed',
       });
 
-      await gateway.locationUpdate(client as any, payload());
+      const ack = await gateway.locationUpdate(client as any, payload());
 
       expect(redis.rpush).not.toHaveBeenCalled();
+      expect(ack).toEqual({
+        success: false,
+        reason: 'trip_not_active',
+        tripId: 1,
+        status: 'completed',
+      });
     });
 
-    it('rate-limits updates faster than the configured window', async () => {
+    it('rate-limits updates faster than the configured window and acks', async () => {
       const client = makeClient({ id: 9 });
       client.data.lastLocationAt = Date.now();
       trips.getTripParticipants.mockResolvedValue({
@@ -178,9 +246,14 @@ describe('TrackingGateway', () => {
         status: 'in_progress',
       });
 
-      await gateway.locationUpdate(client as any, payload());
+      const ack = await gateway.locationUpdate(client as any, payload());
 
       expect(trips.getTripParticipants).not.toHaveBeenCalled();
+      expect(ack).toEqual({
+        success: false,
+        reason: 'rate_limited',
+        tripId: 1,
+      });
     });
   });
 });
