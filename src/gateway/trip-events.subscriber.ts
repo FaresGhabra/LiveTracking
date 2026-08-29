@@ -10,9 +10,9 @@ export class TripEventsSubscriber implements OnModuleInit {
   private readonly logger = new Logger(TripEventsSubscriber.name);
 
   constructor(
-    private redis: RedisService,
-    private trips: TripsReadService,
-    private gateway: TrackingGateway,
+    private readonly redis: RedisService,
+    private readonly trips: TripsReadService,
+    private readonly gateway: TrackingGateway,
   ) {}
 
   onModuleInit() {
@@ -91,7 +91,7 @@ export class TripEventsSubscriber implements OnModuleInit {
       for (const socket of sockets) {
         const data = socket.data as { user?: { id?: number } };
         if (data.user?.id !== passengerId) {
-          await socket.leave(room);
+          socket.leave(room);
         }
       }
     } catch (err) {

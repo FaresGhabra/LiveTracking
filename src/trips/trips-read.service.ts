@@ -10,8 +10,8 @@ export class TripsReadService {
   private readonly metaTtl: number;
 
   constructor(
-    private pg: PgService,
-    private redis: RedisService,
+    private readonly pg: PgService,
+    private readonly redis: RedisService,
     config: ConfigService,
   ) {
     this.metaTtl = Number(config.get<number>('TRIP_META_CACHE_TTL', 20));

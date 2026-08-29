@@ -7,7 +7,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.useWebSocketAdapter(new IoAdapter(app));
   const config = app.get(ConfigService);
-  const port = config.get<number>('PORT') ?? Number(process.env.PORT) ?? 3000;
+  const port = config.get<number>('PORT') ?? Number(process.env.PORT || 3000);
   await app.listen(port);
 }
 

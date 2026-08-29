@@ -9,7 +9,7 @@ export class RedisService implements OnModuleDestroy {
   private readonly client: Redis;
   private readonly logger = new Logger(RedisService.name);
 
-  constructor(private config: ConfigService) {
+  constructor(private readonly config: ConfigService) {
     const host = this.config.get<string>('REDIS_HOST', '127.0.0.1');
     const port = this.config.get<number>('REDIS_PORT', 6379);
     this.client = new Redis({ host, port });

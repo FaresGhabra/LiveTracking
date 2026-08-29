@@ -11,8 +11,8 @@ export class SanctumAuthService {
   private readonly cacheTtl: number;
 
   constructor(
-    private config: ConfigService,
-    private redis: RedisService,
+    private readonly config: ConfigService,
+    private readonly redis: RedisService,
   ) {
     const base = this.config.get<string>(
       'LARAVEL_API_URL',

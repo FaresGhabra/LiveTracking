@@ -10,8 +10,8 @@ export class TokenRevocationSubscriber implements OnModuleInit {
   private readonly channel: string;
 
   constructor(
-    private redis: RedisService,
-    private gateway: TrackingGateway,
+    private readonly redis: RedisService,
+    private readonly gateway: TrackingGateway,
   ) {
     this.channel = process.env.TOKEN_REVOCATION_CHANNEL ?? DEFAULT_CHANNEL;
   }

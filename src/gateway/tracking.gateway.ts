@@ -56,9 +56,9 @@ export class TrackingGateway
   private readonly rateLimitMs: number;
 
   constructor(
-    private auth: SanctumAuthService,
-    private trips: TripsReadService,
-    private redis: RedisService,
+    private readonly auth: SanctumAuthService,
+    private readonly trips: TripsReadService,
+    private readonly redis: RedisService,
   ) {
     this.rateLimitMs = Number(process.env.LOCATION_RATE_LIMIT_MS ?? 2000);
   }

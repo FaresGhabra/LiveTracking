@@ -7,7 +7,7 @@ export class PgService implements OnModuleDestroy {
   private readonly logger = new Logger(PgService.name);
   private readonly pool: Pool;
 
-  constructor(private config: ConfigService) {
+  constructor(private readonly config: ConfigService) {
     this.pool = new Pool({
       host: this.config.get<string>('DB_HOST', '127.0.0.1'),
       port: this.config.get<number>('DB_PORT', 5432),
